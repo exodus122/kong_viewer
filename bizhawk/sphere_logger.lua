@@ -128,7 +128,12 @@ local function read_row()
   end
   -- broad-phase sphere (ledge_info +0x0..+0xC, x8) and each sphere's skip flags (+0x27: 1 map walls,
   -- 2 actor walls, 4 props, 8 actor spheres)
+  -- the model matrix the wall spheres are placed with (func_global_asm_80671880: ledge_info +0x70 -> actor +0xC,
+  -- written by renderActor; translation row at +0x3C) and the refresh counters: +0x80 = object_timer stamped by
+  -- 80665FB4, +0x7C = the stamp the spheres were last computed for (equal = spheres not recomputed)
+  ex[#ex + 1] = string.format("mtxT=%.3f/%.3f/%.3f player=%08X", f32(player + 0x3C), f32(player + 0x40), f32(player + 0x44), player)
   if valid(ledge) then
+    ex[#ex + 1] = string.format("ctr=%d/%d/%d mtxp=%08X", s32(ledge + 0x7C), s32(ledge + 0x80), s32(ledge + 0x88), u32(ledge + 0x70))
     ex[#ex + 1] = string.format("broad=%.3f/%.3f/%.3f/%.3f", s32(ledge) / 8, s32(ledge + 4) / 8, s32(ledge + 8) / 8, s32(ledge + 12) / 8)
     local fl, n2, nd = {}, 0, u32(ledge + 0x8C)
     while valid(nd) and n2 < MAX_SPHERES do

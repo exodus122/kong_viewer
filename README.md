@@ -60,6 +60,54 @@ In the viewer, "Spheres: active this frame" shows only the current set, and the 
 
 Kong models: DK = 4, Diddy = 1, Lanky = 6, Tiny = 9, Chunky = 12 (actor geometry index, 1-based).
 
+## Diddy crouch clips
+
+Diddy's crouch animations (0xCC/0xCD/0xCF) switch his wall sphere set from sphere #1 (r 9.0) to sphere #2
+(r 6.5). Both are centred h = 9.375 above his feet. This is what makes the clip work:
+
+1. **Only a hit that counts does anything.** The collision pass (`func_global_asm_8066F274`, run after the
+   move in `80678E6C`) tests every wall sphere. Each wall hit that counts narrows an allowed-heading window to
+   the half facing away from the wall (`80674330`, normal ± 0x400, stored in actor `unkF4`/`unkF6`, flag
+   `unkFC`). The next update's movement (`80665160`) turns the heading to the window's edge and caps the speed
+   (`80672134`: 0 when heading straight in). If the nearest counted wall has the feet closer than
+   `806717FC` (50/8 = 6.25; 20/8 for small Tiny) to its plane, `806713E4` (from the map pass `80670FA4` via
+   `80671260`, and from the prop pass `8066F4AC`) also stores a position back out in front of it
+   (`ledge_info +0x1C/+0x20`, flag `+0x24`). The next update starts there (`80672B1C`): in the logs Diddy
+   snaps about 5–7 back. But a hit that doesn't count does neither, so if the sphere ends up overlapping a wall
+   in an update where the hit doesn't count, nothing stops him, and he keeps going.
+2. **A hit only counts with the feet in front of the wall.** `80673D48` checks which side of the plane the
+   feet are on (the broad-phase centre, `ledge_info +0..+8`). Map walls (`walls.bin`) count on the front side
+   (byte +0x14). Prop and actor walls get a mode from the normal's elevation (`8066D2F4`): under 10° they
+   always count, 10–45° (mode 2) only with the feet at least 0x15/8 = 2.625 from the plane (`80673B78`, an
+   absolute distance from `8067457C`), and 45° or more never.
+3. **On a wall leaning back by e, the sphere first touches with the feet `r − h·sin e` from the plane.**
+   So a hit only counts over a feet travel of `(r − h·sin e − gate) / cos e`. Shrinking r by 2.5 takes
+   2.5 / cos e off that, at the same height. A crouch slide (3.47 per update, slowing by 0.125) jumps the
+   rest in one step. A standing walk (3.47) can't:
+
+   | wall lean e | prop mode 2: crouch / stand | map wall: crouch / stand |
+   |---|---|---|
+   | 10° | 2.28 / 4.82 | 4.95 / 7.49 |
+   | 20° | 0.71 / 3.37 | 3.50 / 6.17 |
+   | 25° | 0 / 2.66 | 2.80 / 5.56 |
+   | 30° | 0 / 1.95 | 2.09 / 4.98 |
+   | 45° | (mode 0, never blocks) | 0 / 3.35 |
+
+   (flat ground; on a slope the model tilts, so the sphere sits `h` along the floor normal and approaching
+   uphill shortens the band, see `sphere_at`). From about 24.4° a mode 2 prop wall can't stop crouching
+   Diddy at all, and from 43.9° neither can a map wall.
+
+The Fungi jugs stump (mode 2 sides at 9.7–12.2°) needs a 2.0–2.25 step, against the logged slide steps of
+2.0–3.2. `scripts/crouch_gaps.py` finds these crossings on every map, both mode 2 prop walls and map walls
+leaning back 15° or more. It simulates the slide update by update and writes `results/crouch_gaps/` and
+3d_model_viewer's `crouch_gaps.json` (its "Crouch clips (Diddy)" group: purple arrows). A crossing has to
+pass the sphere centre through the wall triangle, not just its plane. It can't start from (or slide along,
+in front of the wall) a floor with another standable floor less than 30 above it: DK Isles map wall 211
+"got in" from prop `0x286`'s floor buried 13–21 under the real ground. Logged slide speeds (lag 2): run
+3.33 per update, crouch slide 3.21, 3.09, 2.97… (−0.12 per update). Not modelled: spheres
+that go a few updates without being recomputed (`ledge_info +0x7C` behind `+0x80`), which can leave them
+behind the feet.
+
 ## Animation names
 
 Labels come from the game code, not from file numbers. The player code sets
